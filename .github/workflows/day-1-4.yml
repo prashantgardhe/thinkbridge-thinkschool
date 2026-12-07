@@ -5,10 +5,21 @@ on:
   push:
     branches:
       - main
+    paths:
+      - 'day-1.4/**'
+      - '.github/workflows/day-1-4.yml'
+
   pull_request:
     branches:
       - main
+    paths:
+      - 'day-1.4/**'
+      - '.github/workflows/day-1-4.yml'
+
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
@@ -24,6 +35,9 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Display .NET version
+        run: dotnet --version
+
       - name: Restore API
         run: dotnet restore day-1.4/refactored/OrderManagement/OrderManagement.csproj
 
@@ -35,4 +49,3 @@ jobs:
 
       - name: Run Integration Tests
         run: dotnet test day-1.4/tests/OrderManagement.IntegrationTests/OrderManagement.IntegrationTests.csproj --configuration Release
-
