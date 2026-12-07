@@ -1,0 +1,16 @@
+D:\thinkSchool\day-1\day-1.2\hello-cs\bin\Debug\net11.0\hello-cs.exe
+D:\thinkSchool\day-1\day-1.2\hello-cs\bin\Debug\net11.0\hello-cs.deps.json
+D:\thinkSchool\day-1\day-1.2\hello-cs\bin\Debug\net11.0\hello-cs.runtimeconfig.json
+D:\thinkSchool\day-1\day-1.2\hello-cs\bin\Debug\net11.0\hello-cs.runtimeconfig.dev.json
+D:\thinkSchool\day-1\day-1.2\hello-cs\bin\Debug\net11.0\hello-cs.dll
+D:\thinkSchool\day-1\day-1.2\hello-cs\bin\Debug\net11.0\hello-cs.pdb
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\hello-cs.GeneratedMSBuildEditorConfig.editorconfig
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\hello-cs.AssemblyInfoInputs.cache
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\hello-cs.AssemblyInfo.cs
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\hello-cs.csproj.CoreCompileInputs.cache
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\hello-cs.dll
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\refint\hello-cs.dll
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\hello-cs.pdb
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\hello-cs.genruntimeconfig.cache
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\ref\hello-cs.dll
+D:\thinkSchool\day-1\day-1.2\hello-cs\obj\Debug\net11.0\hello-cs.csproj.Up2Date

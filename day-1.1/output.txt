@@ -1,0 +1,33 @@
+Microsoft Windows [Version 10.0.26300.10075]
+(c) Microsoft Corporation. All rights reserved.
+
+C:\Users\ASUS>dotnet --version
+11.0.100
+
+C:\Users\ASUS> node --version
+v26.13.1
+
+C:\Users\ASUS>git --version
+git version 2.55.0.windows.2
+
+C:\Users\ASUS>ng version
+
+     _                      _                 ____ _     ___
+    / \   _ __   __ _ _   _| | __ _ _ __     / ___| |   |_ _|
+   / △ \ | '_ \ / _` | | | | |/ _` | '__|   | |   | |    | |
+  / ___ \| | | | (_| | |_| | | (_| | |      | |___| |___ | |
+ /_/   \_\_| |_|\__, |\__,_|_|\__,_|_|       \____|_____|___|
+                |___/
+
+
+Angular CLI       : 22.3.0
+Node.js           : 26.13.1
+Package Manager   : npm 11.20.0
+Operating System  : win32 x64
+
+
+
+C:\Users\ASUS>claude --version
+2.1.332 (Claude Code)
+
+C:\Users\ASUS>
