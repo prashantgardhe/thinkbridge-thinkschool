@@ -1,0 +1,14 @@
+# .NET build output (any project, any depth)
+**/bin/
+**/obj/
+
+# Visual Studio user-specific files
+.vs/
+*.user
+*.suo
+
+# Local SQLite databases (the apps recreate them at startup) and their sidecar files
+*.db
+*.db-shm
+*.db-wal
+*.db-journal

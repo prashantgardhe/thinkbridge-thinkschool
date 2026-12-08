@@ -5,14 +5,14 @@ on:
     branches:
       - main
     paths:
-      - 'day-1.5/**'
+      - 'day-1/day-1.5/**'
       - '.github/workflows/day-1-5.yml'
 
   pull_request:
     branches:
       - main
     paths:
-      - 'day-1.5/**'
+      - 'day-1/day-1.5/**'
       - '.github/workflows/day-1-5.yml'
 
   workflow_dispatch:
@@ -38,13 +38,13 @@ jobs:
         run: dotnet --version
 
       - name: Restore API
-        run: dotnet restore day-1.5/OrderManagement/OrderManagement.csproj
+        run: dotnet restore day-1/day-1.5/OrderManagement/OrderManagement.csproj
 
       - name: Build API
-        run: dotnet build day-1.5/OrderManagement/OrderManagement.csproj --no-restore --configuration Release
+        run: dotnet build day-1/day-1.5/OrderManagement/OrderManagement.csproj --no-restore --configuration Release
 
       - name: Run Unit Tests
-        run: dotnet test day-1.5/tests/OrderManagement.UnitTests/OrderManagement.UnitTests.csproj --configuration Release
+        run: dotnet test day-1/day-1.5/tests/OrderManagement.UnitTests/OrderManagement.UnitTests.csproj --configuration Release
 
       - name: Run Integration Tests
-        run: dotnet test day-1.5/tests/OrderManagement.IntegrationTests/OrderManagement.IntegrationTests.csproj --configuration Release
+        run: dotnet test day-1/day-1.5/tests/OrderManagement.IntegrationTests/OrderManagement.IntegrationTests.csproj --configuration Release
