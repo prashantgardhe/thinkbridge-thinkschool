@@ -1,0 +1,18 @@
+# Day 1.5 - files that must not be committed.
+# The repository has no root .gitignore, so these rules only apply inside day-1.5/.
+
+# .NET build output (matches every project folder at any depth)
+bin/
+obj/
+
+# Local SQLite database created by EnsureCreatedAsync on first run, plus SQLite sidecar files
+orders.db
+orders.db-shm
+orders.db-wal
+orders.db-journal
+
+# Visual Studio user-specific and temporary files
+.vs/
+*.user
+*.suo
+*.rsuser

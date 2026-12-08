@@ -1,0 +1,50 @@
+name: Day 1.5 - Order Management CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'day-1.5/**'
+      - '.github/workflows/day-1-5.yml'
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'day-1.5/**'
+      - '.github/workflows/day-1-5.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Display .NET version
+        run: dotnet --version
+
+      - name: Restore API
+        run: dotnet restore day-1.5/OrderManagement/OrderManagement.csproj
+
+      - name: Build API
+        run: dotnet build day-1.5/OrderManagement/OrderManagement.csproj --no-restore --configuration Release
+
+      - name: Run Unit Tests
+        run: dotnet test day-1.5/tests/OrderManagement.UnitTests/OrderManagement.UnitTests.csproj --configuration Release
+
+      - name: Run Integration Tests
+        run: dotnet test day-1.5/tests/OrderManagement.IntegrationTests/OrderManagement.IntegrationTests.csproj --configuration Release
