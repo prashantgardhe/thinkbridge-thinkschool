@@ -32,7 +32,14 @@ public static class AuthenticationExtensions
                 // Keep claim names as issued ("sub", "email") instead of mapping
                 // them to long WS-Federation URIs.
                 options.MapInboundClaims = false;
-                options.Events = new JwtBearerEvents { OnTokenValidated = ScopeClaims.ExpandAsync };
+                options.Events = new JwtBearerEvents
+                {
+                    OnTokenValidated = async context =>
+                    {
+                        await ScopeClaims.ExpandAsync(context);
+                        await RejectIfSessionRevokedAsync(context);
+                    }
+                };
 
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
@@ -77,5 +84,21 @@ public static class AuthenticationExtensions
         }
 
         return services;
+    }
+
+    /// <summary>
+    /// A local access token carries its session ("sid" = refresh-token family). If that session was
+    /// revoked (logout, or refresh-token reuse), the token is rejected with 401 even before it expires.
+    /// </summary>
+    private static async Task RejectIfSessionRevokedAsync(TokenValidatedContext context)
+    {
+        var sid = context.Principal?.FindFirst(JwtTokenService.SessionIdClaim)?.Value;
+        if (sid is null)
+            return; // only the API itself can sign local tokens, and it always adds sid at login/refresh
+
+        var sessions = context.HttpContext.RequestServices.GetRequiredService<RefreshTokenService>();
+        if (!Guid.TryParse(sid, out var sessionId)
+            || !await sessions.IsSessionActiveAsync(sessionId, context.HttpContext.RequestAborted))
+            context.Fail("The session has been revoked.");
     }
 }

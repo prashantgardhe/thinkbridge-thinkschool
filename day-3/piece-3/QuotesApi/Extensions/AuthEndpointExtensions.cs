@@ -37,11 +37,11 @@ public static class AuthEndpointExtensions
                     statusCode: StatusCodes.Status401Unauthorized,
                     title: "Invalid email or password.");
 
-            var accessToken = tokens.CreateAccessToken(user);
             var refreshToken = await refreshTokens.IssueAsync(user.Id, cancellationToken);
+            var accessToken = tokens.CreateAccessToken(user, refreshToken.SessionId);
             return Results.Ok(new LoginResponse(
                 accessToken.Token,
-                refreshToken,
+                refreshToken.RefreshToken,
                 accessToken.ExpiresInSeconds));
         })
         .AllowAnonymous()
@@ -67,7 +67,7 @@ public static class AuthEndpointExtensions
                     statusCode: StatusCodes.Status401Unauthorized,
                     title: "Invalid or expired refresh token.");
 
-            var accessToken = tokens.CreateAccessToken(rotated.User);
+            var accessToken = tokens.CreateAccessToken(rotated.User, rotated.SessionId);
             return Results.Ok(new LoginResponse(
                 accessToken.Token,
                 rotated.RefreshToken,

@@ -24,10 +24,14 @@ public sealed class JwtTokenService
             SecurityAlgorithms.HmacSha256);
     }
 
-    public AccessToken CreateAccessToken(User user) => CreateAccessToken(user, DateTime.UtcNow);
+    /// <summary>Claim holding the refresh-token family (session) the access token belongs to.</summary>
+    public const string SessionIdClaim = "sid";
+
+    public AccessToken CreateAccessToken(User user, Guid? sessionId = null) =>
+        CreateAccessToken(user, DateTime.UtcNow, sessionId);
 
     /// <summary>Overload with an explicit issue time; tests use it to mint already-expired tokens.</summary>
-    public AccessToken CreateAccessToken(User user, DateTime issuedAtUtc)
+    public AccessToken CreateAccessToken(User user, DateTime issuedAtUtc, Guid? sessionId = null)
     {
         var lifetime = TimeSpan.FromMinutes(_options.AccessTokenMinutes);
 
@@ -37,6 +41,8 @@ public sealed class JwtTokenService
             new(JwtRegisteredClaimNames.Email, user.Email),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };
+        if (sessionId is not null)
+            claims.Add(new Claim(SessionIdClaim, sessionId.Value.ToString()));
         // Every local user is an internal caller allowed to write quotes. OAuth style: scopes go in one
         // space-separated "scope" claim (ScopeClaims splits it on the way in).
         claims.Add(new Claim(Scopes.ClaimType, Scopes.QuotesWrite));

@@ -9,7 +9,7 @@ suite for the Day 3 checklist, and CI that runs it on every PR.
 | Requirement | Where |
 |---|---|
 | Self-issued JWT for internal callers + Entra JWT for SPA users (dual scheme) | `Auth/AuthenticationExtensions.cs`, `Auth/AuthSchemes.cs`: a policy scheme picks `LocalJwt` or `EntraId` from the token's `iss`; the chosen scheme fully validates it |
-| Refresh-token rotation with reuse detection | `Auth/RefreshTokenService.cs`: rotate within a token family; a replayed (already rotated) token revokes the whole family and logs a `SECURITY` warning (event 4001) |
+| Refresh-token rotation with reuse detection | `Auth/RefreshTokenService.cs`: rotate within a token family; a replayed (already rotated) token revokes the whole family and logs a `SECURITY` warning (event 4001). Access tokens from a revoked family are rejected too (see below) |
 | Policies on every mutating endpoint | `Program.cs` (policies + **fallback policy**), `Extensions/*EndpointExtensions.cs`. Enforced by `EndpointAuthorizationCoverageTests` |
 | Integration tests for the five scenarios | `tests/QuotesApi.Tests/Day3AuthAcceptanceTests.cs` (test names start `S1`…`S5`) |
 | CI runs the integration tests | `.github/workflows/day-3-3.yml` |
@@ -32,6 +32,14 @@ unless it says `.AllowAnonymous()`. The public endpoints say so explicitly:
 | `GET /api/auth/me` | authenticated |
 | `POST /api/quotes` | `can-edit-quotes` |
 | `DELETE /api/quotes/{id}` | `can-delete-quote` |
+
+### Revoking a session kills its access tokens immediately
+
+Each local access token carries `sid` = its refresh-token family (the session). When a local token is
+validated, `AuthenticationExtensions.RejectIfSessionRevokedAsync` checks that the family still has an
+unrevoked refresh token (one indexed lookup). After **logout** or **reuse detection** the answer is no,
+so every access token from that session gets **401** at once, not 15 minutes later. Other sessions of
+the same user are unaffected. Entra tokens are not checked here: Entra owns those sessions.
 
 ### A test that keeps every mutating endpoint behind a policy
 
@@ -57,7 +65,7 @@ auth and migrations), against **both** token kinds and **both** mutating quote e
 | S2 | Authenticated, wrong policy | **403**; quote kept | Entra token without `quotes.write` (POST, DELETE own quote); deleting someone else's quote (local, Entra) |
 | S3 | Authenticated, right policy | **201** create / **204** delete | local × Entra × POST/DELETE; moderators (local, Entra) delete anyone's quote; `/me` reports the right scheme |
 | S4 | Expired token | **401** `invalid_token` | local × Entra × POST/DELETE; local token 1 s past expiry (no clock skew) |
-| S5 | Revoked refresh chain | **401** | reuse revokes every token in the chain, including the legitimate newest one; no new access token obtainable; logout revokes the chain; revocation persisted; a fresh login still works |
+| S5 | Revoked refresh chain | **401** | reuse revokes every token in the chain, including the legitimate newest one; the chain's unexpired **access tokens** are rejected too; logout does the same for its session only; revocation persisted; a fresh login still works |
 
 "200" in the brief is read as "success": the API returns the precise codes, 201 Created and 204 No Content.
 
@@ -65,23 +73,21 @@ auth and migrations), against **both** token kinds and **both** mutating quote e
 
 ```bash
 cd day-3/piece-3/tests/QuotesApi.Tests
-dotnet test                                                     # everything (137 tests)
+dotnet test                                                     # everything (139 tests)
 dotnet test --filter "FullyQualifiedName~Day3AuthAcceptanceTests" # just the checklist
 ```
 
 No secrets are needed: the test host generates a fresh HS256 key per run and signs "Entra" tokens
 with a test RSA key for a made-up tenant (no call to login.microsoftonline.com).
 
-CI (`day-3-3.yml`) runs on PRs to `main` touching `day-3/piece-3/**`: build (Release), then an
-**Auth integration tests** step (the auth-related classes, 104 tests), then the full suite.
+CI (`day-3-3.yml`) runs on pushes to `day-3/**` branches and PRs to `main` touching `day-3/piece-3/**`: build (Release), then an
+**Auth integration tests** step (the auth-related classes, 106 tests), then the full suite.
 `.trx` results are uploaded as an artifact.
 
 ## 5. Known limits (deliberate, worth a reviewer's eye)
 
-- **Access tokens outlive a revoked refresh chain.** Revoking a family stops *new* access tokens,
-  but a stolen access token already issued keeps working until it expires (`Jwt:AccessTokenMinutes`,
-  15 min). Closing that gap means a per-request revocation check (e.g. a `sid`/family claim looked up on
-  each request), which gives up stateless validation. Kept short-lived instead.
+- **Local access tokens are no longer purely stateless**: each request with one costs one indexed
+  database lookup (the session check above). That's the price of instant revocation.
 - **Entra tokens get the default 5-minute clock skew**; local tokens get zero. The S4 Entra case uses a
   token expired 30 minutes ago.
 - The fallback policy also applies to unknown URLs: an anonymous request to a route that doesn't

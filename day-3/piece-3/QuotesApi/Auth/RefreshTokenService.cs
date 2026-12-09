@@ -6,7 +6,9 @@ using QuotesApi.Infrastructure;
 
 namespace QuotesApi.Auth;
 
-public sealed record RotatedRefreshToken(User User, string RefreshToken);
+public sealed record IssuedRefreshToken(string RefreshToken, Guid SessionId);
+
+public sealed record RotatedRefreshToken(User User, string RefreshToken, Guid SessionId);
 
 // Issues, rotates and revokes refresh tokens. Raw tokens are returned to the client
 // once and never stored or logged; the database holds only their SHA-256 hashes.
@@ -32,18 +34,27 @@ public sealed class RefreshTokenService
     public static string Hash(string rawToken) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
 
-    /// <summary>Login: starts a new token family and returns the raw token.</summary>
-    public async Task<string> IssueAsync(int userId, CancellationToken cancellationToken)
+    /// <summary>Login: starts a new token family (session) and returns the raw token and the session ID.</summary>
+    public async Task<IssuedRefreshToken> IssueAsync(int userId, CancellationToken cancellationToken)
     {
         var rawToken = JwtTokenService.CreateRefreshToken();
         var now = DateTime.UtcNow;
+        var familyId = Guid.NewGuid();
 
         _db.RefreshTokens.Add(new RefreshToken(
-            userId, Hash(rawToken), familyId: Guid.NewGuid(), now, now.AddDays(_options.RefreshTokenDays)));
+            userId, Hash(rawToken), familyId, now, now.AddDays(_options.RefreshTokenDays)));
         await _db.SaveChangesAsync(cancellationToken);
 
-        return rawToken;
+        return new IssuedRefreshToken(rawToken, familyId);
     }
+
+    /// <summary>
+    /// True while the session still has an unrevoked refresh token. Logout and reuse detection
+    /// revoke the whole family, which makes this false, so access tokens from that session stop
+    /// working at once instead of at expiry. One indexed lookup (FamilyId) per request.
+    /// </summary>
+    public Task<bool> IsSessionActiveAsync(Guid sessionId, CancellationToken cancellationToken) =>
+        _db.RefreshTokens.AnyAsync(t => t.FamilyId == sessionId && t.RevokedAt == null, cancellationToken);
 
     /// <summary>
     /// Exchanges a refresh token for a new one in the same family.
@@ -104,7 +115,7 @@ public sealed class RefreshTokenService
         await _db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
-        return new RotatedRefreshToken(user, newRawToken);
+        return new RotatedRefreshToken(user, newRawToken, stored.FamilyId);
     }
 
     /// <summary>

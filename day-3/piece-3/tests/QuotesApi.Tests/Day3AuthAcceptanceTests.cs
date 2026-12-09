@@ -224,6 +224,33 @@ public sealed class Day3AuthAcceptanceTests : IClassFixture<EntraIdApiFactory>
     }
 
     [Fact]
+    public async Task S5_AccessTokenFromARevokedChain_Returns401_BeforeItExpires()
+    {
+        var login = await _factory.LoginAsync();
+        var rotated = await RefreshOkAsync(login.RefreshToken);
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync(Action.CreateQuote, 0, rotated.AccessToken)).StatusCode);
+
+        await RefreshAsync(login.RefreshToken); // reuse → chain revoked
+
+        // Both access tokens of the chain are still within their 15 minutes, and both are now dead.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(Action.CreateQuote, 0, login.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(Action.CreateQuote, 0, rotated.AccessToken)).StatusCode);
+    }
+
+    [Fact]
+    public async Task S5_Logout_KillsThatSessionsAccessToken_ButNotTheUsersOtherSessions()
+    {
+        var phone = await _factory.LoginAsync();
+        var laptop = await _factory.LoginAsync(); // same user, separate session (token family)
+
+        using var client = _factory.CreateClient();
+        await client.PostAsJsonAsync("/api/auth/logout", new RefreshTokenRequest(phone.RefreshToken));
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await SendAsync(Action.CreateQuote, 0, phone.AccessToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await SendAsync(Action.CreateQuote, 0, laptop.AccessToken)).StatusCode);
+    }
+
+    [Fact]
     public async Task S5_RevokedChain_IsRecordedInTheDatabase()
     {
         var login = await _factory.LoginAsync();

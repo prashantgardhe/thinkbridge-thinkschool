@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'day-3/**'
     paths:
       - 'day-3/piece-3/**'
       - '.github/workflows/day-3-3.yml'
