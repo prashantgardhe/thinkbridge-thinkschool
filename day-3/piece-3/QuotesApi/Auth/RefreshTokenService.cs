@@ -1,0 +1,146 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using QuotesApi.Domain;
+using QuotesApi.Infrastructure;
+
+namespace QuotesApi.Auth;
+
+public sealed record RotatedRefreshToken(User User, string RefreshToken);
+
+// Issues, rotates and revokes refresh tokens. Raw tokens are returned to the client
+// once and never stored or logged; the database holds only their SHA-256 hashes.
+public sealed class RefreshTokenService
+{
+    private static readonly EventId ReuseDetectedEvent = new(4001, "RefreshTokenReuseDetected");
+
+    private readonly QuotesDbContext _db;
+    private readonly JwtOptions _options;
+    private readonly ILogger<RefreshTokenService> _logger;
+
+    public RefreshTokenService(QuotesDbContext db, JwtOptions options, ILogger<RefreshTokenService> logger)
+    {
+        _db = db;
+        _options = options;
+        _logger = logger;
+    }
+
+    /// <summary>
+    /// SHA-256 is enough here (no BCrypt/salt): the token is 256 random bits, so it
+    /// cannot be guessed, and a deterministic hash lets us look the row up directly.
+    /// </summary>
+    public static string Hash(string rawToken) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
+
+    /// <summary>Login: starts a new token family and returns the raw token.</summary>
+    public async Task<string> IssueAsync(int userId, CancellationToken cancellationToken)
+    {
+        var rawToken = JwtTokenService.CreateRefreshToken();
+        var now = DateTime.UtcNow;
+
+        _db.RefreshTokens.Add(new RefreshToken(
+            userId, Hash(rawToken), familyId: Guid.NewGuid(), now, now.AddDays(_options.RefreshTokenDays)));
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return rawToken;
+    }
+
+    /// <summary>
+    /// Exchanges a refresh token for a new one in the same family.
+    /// Returns null when the token must be rejected (unknown, expired, revoked or reused).
+    /// </summary>
+    public async Task<RotatedRefreshToken?> RotateAsync(string rawToken, CancellationToken cancellationToken)
+    {
+        var hash = Hash(rawToken);
+        var now = DateTime.UtcNow;
+
+        // On SQLite this is BEGIN IMMEDIATE: the write lock is taken up front, so
+        // concurrent rotations of the same token run one after another.
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        var stored = await _db.RefreshTokens
+            .FirstOrDefaultAsync(t => t.TokenHash == hash, cancellationToken);
+
+        if (stored is null)
+            return null;
+
+        // Checked before expiry/revocation: an already-rotated token being presented
+        // again means it leaked, even if it has since expired.
+        if (stored.WasReplaced)
+        {
+            await RevokeFamilyAfterReuseAsync(stored, now, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return null;
+        }
+
+        if (!stored.IsActive(now)) // revoked by logout, or expired
+            return null;
+
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == stored.UserId, cancellationToken);
+        if (user is null)
+            return null;
+
+        var newRawToken = JwtTokenService.CreateRefreshToken();
+        var newHash = Hash(newRawToken);
+
+        // Conditional update: only succeeds if the token is still unrevoked. If another
+        // request rotated it first, 0 rows change and this request counts as a reuse.
+        var rotated = await _db.RefreshTokens
+            .Where(t => t.Id == stored.Id && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.RevokedAt, now)
+                .SetProperty(t => t.ReplacedByTokenHash, newHash),
+                cancellationToken);
+
+        if (rotated == 0)
+        {
+            await RevokeFamilyAfterReuseAsync(stored, now, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return null;
+        }
+
+        _db.RefreshTokens.Add(new RefreshToken(
+            stored.UserId, newHash, stored.FamilyId, now, now.AddDays(_options.RefreshTokenDays)));
+        await _db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new RotatedRefreshToken(user, newRawToken);
+    }
+
+    /// <summary>
+    /// Logout: revokes every still-active token in the presented token's family, i.e. the
+    /// whole session. This also covers a client logging out with an older, already-rotated
+    /// token, and a refresh racing the logout: the session cannot survive either way.
+    /// Unknown tokens are ignored.
+    /// </summary>
+    public async Task RevokeAsync(string rawToken, CancellationToken cancellationToken)
+    {
+        var hash = Hash(rawToken);
+        var familyId = await _db.RefreshTokens
+            .Where(t => t.TokenHash == hash)
+            .Select(t => (Guid?)t.FamilyId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (familyId is null)
+            return;
+
+        var now = DateTime.UtcNow;
+        await _db.RefreshTokens
+            .Where(t => t.FamilyId == familyId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+    }
+
+    private async Task RevokeFamilyAfterReuseAsync(
+        RefreshToken reused, DateTime now, CancellationToken cancellationToken)
+    {
+        var revokedCount = await _db.RefreshTokens
+            .Where(t => t.FamilyId == reused.FamilyId && t.RevokedAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), cancellationToken);
+
+        // Security event. Identifiers only: never the raw token or its hash.
+        _logger.LogWarning(ReuseDetectedEvent,
+            "SECURITY: refresh token reuse detected for user {UserId}, token family {FamilyId} " +
+            "(token record {TokenId}). Revoked {RevokedCount} active token(s); the user must sign in again.",
+            reused.UserId, reused.FamilyId, reused.Id, revokedCount);
+    }
+}

@@ -1,0 +1,75 @@
+name: Day 3.3 - Quotes API auth lockdown CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'day-3/piece-3/**'
+      - '.github/workflows/day-3-3.yml'
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'day-3/piece-3/**'
+      - '.github/workflows/day-3-3.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  API_PROJECT: day-3/piece-3/QuotesApi/QuotesApi.csproj
+  TEST_PROJECT: day-3/piece-3/tests/QuotesApi.Tests/QuotesApi.Tests.csproj
+
+jobs:
+  build-and-test:
+    name: Build and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Display .NET version
+        run: dotnet --version
+
+      - name: Restore
+        run: dotnet restore ${{ env.TEST_PROJECT }}
+
+      - name: Build
+        run: dotnet build ${{ env.TEST_PROJECT }} --no-restore --configuration Release
+
+      # The Day 3 checklist: 401 anonymous, 403 wrong policy, 2xx right policy, 401 expired,
+      # 401 revoked refresh chain, plus the guard that every mutating endpoint has a policy.
+      # No secrets needed: tests generate their own signing keys and a fake Entra tenant.
+      - name: Auth integration tests (Day 3 acceptance)
+        run: >
+          dotnet test ${{ env.TEST_PROJECT }} --no-build --configuration Release
+          --filter "FullyQualifiedName~Day3AuthAcceptanceTests|FullyQualifiedName~EndpointAuthorizationCoverageTests|FullyQualifiedName~AuthorizationPolicyTests|FullyQualifiedName~QuoteAuthorizationTests|FullyQualifiedName~EntraIdAuthTests|FullyQualifiedName~RefreshTokenTests|FullyQualifiedName~AuthLoginTests"
+          --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=auth-tests.trx"
+          --results-directory TestResults
+
+      - name: Full test suite
+        run: >
+          dotnet test ${{ env.TEST_PROJECT }} --no-build --configuration Release
+          --logger "trx;LogFileName=all-tests.trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: day-3-3-test-results
+          path: TestResults/*.trx
