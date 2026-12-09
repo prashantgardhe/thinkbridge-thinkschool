@@ -1,4 +1,4 @@
-name: Day 1.5 - Order Management CI
+name: Day-1 Piece-5 CI
 
 on:
   push:

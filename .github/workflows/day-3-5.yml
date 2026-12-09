@@ -1,4 +1,4 @@
-name: Day 3.5 - Quotes API unit + integration tests
+name: Day-3 Piece-5 CI
 
 on:
   push:

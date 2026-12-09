@@ -1,4 +1,4 @@
-name: Day 3.3 - Quotes API auth lockdown CI
+name: Day-3 Piece-3 CI
 
 on:
   push:
