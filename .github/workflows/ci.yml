@@ -1,0 +1,135 @@
+name: CI
+
+# Day 4: the gate for main. No `paths:` filter on purpose: a required status check
+# that is skipped never reports, and the PR would wait on it forever.
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch/PR cancels the older, now-stale run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  WORKDIR: day-4/piece-1
+  TEST_PROJECT: tests/Quotes.Tests.Integration/Quotes.Tests.Integration.csproj
+  SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-latest
+  RESULTS_DIR: TestResults
+  COVERAGE_REPORT_DIR: CoverageReport
+  MIN_LINE_COVERAGE: 70
+
+jobs:
+  build-test-coverage:
+    # This is the status check name to require in the main branch protection rule.
+    name: Build, test & coverage
+    # ubuntu-latest ships Docker, which Testcontainers uses to run SQL Server 2022.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ env.WORKDIR }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Show .NET SDK in use
+        run: dotnet --version
+
+      # Separate step so the one-off image download is not mistaken for slow tests.
+      - name: Pull SQL Server 2022 image
+        run: docker pull "$SQL_SERVER_IMAGE"
+
+      - name: Restore
+        run: dotnet restore "$TEST_PROJECT"
+
+      - name: Build
+        run: dotnet build "$TEST_PROJECT" --no-restore --configuration Release
+
+      # Testcontainers starts SQL Server; the API applies its EF Core migrations at startup.
+      # A container or migration failure fails tests, which fails this step.
+      - name: Test (with coverage)
+        run: >
+          dotnet test "$TEST_PROJECT" --no-build --configuration Release
+          --logger "trx;LogFileName=test-results.trx"
+          --logger "console;verbosity=normal"
+          --collect:"XPlat Code Coverage"
+          --settings coverlet.runsettings
+          --results-directory "$RESULTS_DIR"
+
+      - name: Install ReportGenerator
+        if: always()
+        run: dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.6.3
+
+      - name: Generate coverage report
+        if: always()
+        run: |
+          shopt -s nullglob
+          files=("$RESULTS_DIR"/*/coverage.cobertura.xml)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No coverage.cobertura.xml was produced - coverage was not collected."
+            exit 1
+          fi
+          printf 'Coverage file: %s\n' "${files[@]}"
+          reportgenerator \
+            "-reports:$RESULTS_DIR/*/coverage.cobertura.xml" \
+            "-targetdir:$COVERAGE_REPORT_DIR" \
+            "-reporttypes:Html;JsonSummary;MarkdownSummaryGithub" \
+            "-assemblyfilters:+QuotesApi"
+          cat "$COVERAGE_REPORT_DIR/SummaryGithub.md" >> "$GITHUB_STEP_SUMMARY"
+
+      # Line coverage = covered lines / coverable lines of QuotesApi (migrations excluded),
+      # as computed by ReportGenerator from coverlet's Cobertura output.
+      - name: Enforce ${{ env.MIN_LINE_COVERAGE }}% line coverage
+        if: always()
+        run: |
+          summary="$COVERAGE_REPORT_DIR/Summary.json"
+          if [ ! -f "$summary" ]; then
+            echo "::error::$summary not found - cannot check the coverage threshold."
+            exit 1
+          fi
+          covered=$(jq -r '.summary.coveredlines' "$summary")
+          coverable=$(jq -r '.summary.coverablelines' "$summary")
+          line=$(jq -r '.summary.linecoverage' "$summary")
+          echo "Line coverage: ${line}% (${covered}/${coverable} lines), minimum ${MIN_LINE_COVERAGE}%"
+          if awk -v c="$line" -v m="$MIN_LINE_COVERAGE" 'BEGIN { exit !(c >= m) }'; then
+            echo "Coverage threshold met."
+          else
+            echo "::error::Line coverage ${line}% is below the ${MIN_LINE_COVERAGE}% minimum."
+            exit 1
+          fi
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ${{ env.WORKDIR }}/${{ env.RESULTS_DIR }}/**/*.trx
+          if-no-files-found: error
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: |
+            ${{ env.WORKDIR }}/${{ env.RESULTS_DIR }}/*/coverage.cobertura.xml
+            ${{ env.WORKDIR }}/${{ env.COVERAGE_REPORT_DIR }}/
+          if-no-files-found: error
