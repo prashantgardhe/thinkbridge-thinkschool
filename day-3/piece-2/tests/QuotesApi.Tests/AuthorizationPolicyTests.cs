@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using QuotesApi.Auth;
 using QuotesApi.Contracts;
 using QuotesApi.Tests.Infrastructure;
+using Xunit.Abstractions;
 
 namespace QuotesApi.Tests;
 
@@ -15,8 +16,13 @@ public sealed class AuthorizationPolicyTests : IClassFixture<EntraIdApiFactory>
 {
     private const string OtherEntraUser = "12121212-3434-5656-7878-909090909090";
     private readonly EntraIdApiFactory _factory;
+    private readonly ITestOutputHelper _output;
 
-    public AuthorizationPolicyTests(EntraIdApiFactory factory) => _factory = factory;
+    public AuthorizationPolicyTests(EntraIdApiFactory factory, ITestOutputHelper output)
+    {
+        _factory = factory;
+        _output = output; // shown under "Standard Output Messages" with: dotnet test --logger "console;verbosity=detailed"
+    }
 
     // ----- Claims the policies read -----
 
@@ -151,6 +157,12 @@ public sealed class AuthorizationPolicyTests : IClassFixture<EntraIdApiFactory>
         var id = await CreateQuoteAsync(owner);
 
         var response = await other.DeleteAsync($"/api/quotes/{id}");
+
+        _output.WriteLine($"Policy:   {Policies.CanDeleteQuote} (custom QuoteOwnerRequirement)");
+        _output.WriteLine($"Quote:    #{id}, owned by {QuotesApiFactory.TestEmail}");
+        _output.WriteLine($"Request:  DELETE /api/quotes/{id} as {QuotesApiFactory.OtherEmail}");
+        _output.WriteLine($"Response: {(int)response.StatusCode} {response.StatusCode}");
+        _output.WriteLine($"Quote still exists: {!await IsDeletedAsync(id)}");
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.False(await IsDeletedAsync(id));
