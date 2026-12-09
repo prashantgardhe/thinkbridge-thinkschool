@@ -1,0 +1,65 @@
+name: Day-3 Piece-7 CI
+
+on:
+  push:
+    branches:
+      - main
+      - 'day-3/**'
+    paths:
+      - 'day-3/piece-7/**'
+      - '.github/workflows/day-3-7.yml'
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'day-3/piece-7/**'
+      - '.github/workflows/day-3-7.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  INTEGRATION_TESTS: day-3/piece-7/tests/Quotes.Tests.Integration/Quotes.Tests.Integration.csproj
+  SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-latest
+
+jobs:
+  build-and-test:
+    name: Build and Test (SQL Server in Docker)
+    # ubuntu-latest has Docker; Testcontainers uses it to run SQL Server 2022.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '11.0.x'
+
+      # Its own step so the one-off image download shows up separately from the test time.
+      - name: Pull SQL Server 2022 image
+        run: docker pull ${{ env.SQL_SERVER_IMAGE }}
+
+      - name: Build
+        run: dotnet build ${{ env.INTEGRATION_TESTS }} --configuration Release
+
+      - name: Integration tests (Testcontainers SQL Server)
+        run: >
+          dotnet test ${{ env.INTEGRATION_TESTS }} --no-build --configuration Release
+          --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=integration-tests.trx"
+          --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: day-3-7-test-results
+          path: TestResults/*.trx
