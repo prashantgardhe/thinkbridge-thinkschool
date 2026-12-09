@@ -1,1 +1,13 @@
 # thinkbridge-thinkschool
+
+## CI status
+
+Each badge belongs to one piece and turns green only when that piece's tests pass. Pieces without a
+badge have no CI yet.
+
+| Day | Piece | CI |
+|:---:|:---:|:---:|
+| day-1 | piece-4 (Order API refactor) | [![Day-1 Piece-4 CI](https://github.com/prashantgardhe/thinkbridge-thinkschool/actions/workflows/day-1-4.yml/badge.svg?branch=main)](https://github.com/prashantgardhe/thinkbridge-thinkschool/actions/workflows/day-1-4.yml) |
+| day-1 | piece-5 (Order API) | [![Day-1 Piece-5 CI](https://github.com/prashantgardhe/thinkbridge-thinkschool/actions/workflows/day-1-5.yml/badge.svg?branch=main)](https://github.com/prashantgardhe/thinkbridge-thinkschool/actions/workflows/day-1-5.yml) |
+| day-3 | piece-3 (auth lockdown) | [![Day-3 Piece-3 CI](https://github.com/prashantgardhe/thinkbridge-thinkschool/actions/workflows/day-3-3.yml/badge.svg?branch=main)](https://github.com/prashantgardhe/thinkbridge-thinkschool/actions/workflows/day-3-3.yml) |
+| day-3 | piece-5 (unit tests) | [![Day-3 Piece-5 CI](https://github.com/prashantgardhe/thinkbridge-thinkschool/actions/workflows/day-3-5.yml/badge.svg?branch=main)](https://github.com/prashantgardhe/thinkbridge-thinkschool/actions/workflows/day-3-5.yml) |
