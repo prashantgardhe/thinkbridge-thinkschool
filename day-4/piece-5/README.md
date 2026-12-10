@@ -65,6 +65,17 @@ The `refresh_token.outcome` tag is useful for support. The API answers every fai
 
 The `?.` is required. `StartActivity` returns `null` when nobody is listening, for example when tracing is off, so the tags cost nothing then.
 
+### Screenshot: `POST /api/quotes` in Jaeger
+
+![Jaeger trace of POST /api/quotes: the request span with two nested EF Core (mssql) spans](docs/jaeger-trace-create-quote.png)
+
+What the screenshot shows:
+
+- One trace, `QuotesApi: POST /api/quotes/`, 336 ms in total.
+- **Depth 2, 3 spans.** The request span (`201 POST`) has two EF Core child spans (`QuotesApi → localhost`, `mssql`).
+- The first child is the session check (`SELECT … FROM [RefreshTokens]`). The second is the `INSERT INTO [Quotes]`, 35.2 ms.
+- The trace ID in the URL is the same `TraceId` that appears on this request's console log lines.
+
 ### What a trace looks like (real output from Jaeger)
 
 ```
