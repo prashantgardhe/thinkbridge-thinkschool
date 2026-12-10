@@ -1,30 +1,32 @@
+
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
 using QuotesApi.Auth;
 using QuotesApi.Extensions;
 using QuotesApi.Infrastructure;
 using QuotesApi.Middleware;
-using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Serilog.Context;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Serilog replaces the default logger. Levels and console format come from the "Serilog" section of
-// appsettings.json (+ appsettings.{Environment}.json). FromLogContext adds the per-request TraceId below
-// to every log line. Registered per host (no static Log.Logger), so tests can start many apps in one process.
+// Serilog replaces the default logger.
+// Levels and console format come from appsettings.json.
+// FromLogContext adds the per-request TraceId to log entries.
 builder.Services.AddSerilog((services, logger) => logger
     .ReadFrom.Configuration(builder.Configuration)
     .ReadFrom.Services(services)
     .Enrich.FromLogContext());
-builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddApiAuthentication(builder.Configuration); // who: local JWT + Entra ID
 
-// Can they: endpoints name a policy; the rule behind it lives only here.
+builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddApiAuthentication(builder.Configuration);
+
+// Authorization policies
 builder.Services.AddAuthorization(options =>
 {
-    // Deny by default: an endpoint that names no policy and isn't marked AllowAnonymous still
-    // requires a signed-in caller. A new endpoint can't ship public by accident; being public
-    // is an explicit .AllowAnonymous() (see EndpointAuthorizationCoverageTests).
+    // Deny by default: endpoints require an authenticated user
+    // unless explicitly marked AllowAnonymous.
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
         .Build();
@@ -36,49 +38,94 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(Policies.CanDeleteQuote, policy => policy
         .RequireAuthenticatedUser()
         .RequireClaim(Scopes.ClaimType, Scopes.QuotesWrite)
-        .AddRequirements(new QuoteOwnerRequirement())); // own quote, or moderator
+        .AddRequirements(new QuoteOwnerRequirement()));
 });
 
-// Handlers for custom requirements come from DI. Scoped: QuoteOwnerHandler uses the per-request repository.
+// Swagger configuration
+builder.Services.AddEndpointsApiExplorer();
+
+builder.Services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc("v1", new OpenApiInfo
+    {
+        Title = "QuotesApi",
+        Version = "v1"
+    });
+
+    // JWT Bearer authentication definition
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Enter your JWT access token."
+    });
+
+    // Apply Bearer authentication to Swagger API operations
+    options.AddSecurityRequirement(document =>
+        new OpenApiSecurityRequirement
+        {
+            [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+        });
+});
+
+// Authorization handlers
 builder.Services.AddScoped<IAuthorizationHandler, QuoteOwnerHandler>();
 builder.Services.AddScoped<IAuthorizationHandler, QuoteModeratorHandler>();
 
 var app = builder.Build();
 
-// Correlation: every log line written while handling a request carries the same TraceId. First in the
-// pipeline, so the request summary and unhandled-exception logs are inside the scope too.
+// Correlation ID: every log entry during a request
+// carries the same TraceId.
 app.Use((context, next) =>
 {
     using (LogContext.PushProperty("TraceId", context.TraceIdentifier))
         return next(context);
 });
-app.UseSerilogRequestLogging(); // one structured line per request: method, path, status, elapsed ms
+
+app.UseSerilogRequestLogging();
+
+// Exception handling
 app.UseMiddleware<ExceptionMiddleware>();
+
+// Swagger documentation
+app.UseSwagger();
+app.UseSwaggerUI();
+
 app.UseAuthentication();
 app.UseAuthorization();
 
+// API endpoints
 app.MapAuthEndpoints();
 app.MapQuoteEndpoints();
 
-// Apply all pending EF Core migrations before accepting requests.
+// Apply pending EF Core migrations before accepting requests.
 await using (var scope = app.Services.CreateAsyncScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<QuotesDbContext>();
     await db.Database.MigrateAsync();
 
-    // Development-only test account, from User Secrets. Never runs in other environments.
+    // Development-only test account from User Secrets.
     var seedEmail = app.Configuration["SeedUser:Email"];
     var seedPassword = app.Configuration["SeedUser:Password"];
+
     if (app.Environment.IsDevelopment()
         && !string.IsNullOrWhiteSpace(seedEmail)
         && !string.IsNullOrEmpty(seedPassword))
     {
         var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
-        await DevelopmentUserSeeder.SeedAsync(users, seedEmail, seedPassword, CancellationToken.None);
+
+        await DevelopmentUserSeeder.SeedAsync(
+            users,
+            seedEmail,
+            seedPassword,
+            CancellationToken.None);
     }
 }
 
 app.Run();
 
-// Exposes the implicit Program class to WebApplicationFactory<Program> in tests.
+// Exposes Program to WebApplicationFactory in tests.
 public partial class Program { }
