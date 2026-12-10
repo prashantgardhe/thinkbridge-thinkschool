@@ -1,0 +1,163 @@
+name: Day-4 Piece-2 CI
+
+# Day 4 Piece 2: the auth code must keep 80%+ line coverage.
+# Separate from ci.yml (Day 4 Piece 1), which keeps testing day-4/piece-1 only.
+on:
+  push:
+    branches:
+      - main
+      - 'day-4/**'
+    paths:
+      - 'day-4/piece-2/**'
+      - '.github/workflows/day-4-2.yml'
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'day-4/piece-2/**'
+      - '.github/workflows/day-4-2.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: day-4-2-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+  WORKDIR: day-4/piece-2
+  UNIT_TESTS: tests/Quotes.Tests.Unit/Quotes.Tests.Unit.csproj
+  INTEGRATION_TESTS: tests/Quotes.Tests.Integration/Quotes.Tests.Integration.csproj
+  SQL_SERVER_IMAGE: mcr.microsoft.com/mssql/server:2022-latest
+  RESULTS_DIR: TestResults
+  COVERAGE_REPORT_DIR: CoverageReport
+  MIN_AUTH_LINE_COVERAGE: 80
+
+jobs:
+  auth-coverage:
+    name: Build, test & auth coverage
+    # ubuntu-latest ships Docker, which Testcontainers uses to run SQL Server 2022.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ env.WORKDIR }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Pull SQL Server 2022 image
+        run: docker pull "$SQL_SERVER_IMAGE"
+
+      - name: Restore
+        run: |
+          dotnet restore "$UNIT_TESTS"
+          dotnet restore "$INTEGRATION_TESTS"
+
+      - name: Build
+        run: |
+          dotnet build "$UNIT_TESTS" --no-restore --configuration Release
+          dotnet build "$INTEGRATION_TESTS" --no-restore --configuration Release
+
+      # No Docker needed; fast feedback before the SQL Server tests start.
+      - name: Unit tests (with coverage)
+        run: >
+          dotnet test "$UNIT_TESTS" --no-build --configuration Release
+          --logger "trx;LogFileName=unit-test-results.trx"
+          --collect:"XPlat Code Coverage"
+          --settings coverlet.runsettings
+          --results-directory "$RESULTS_DIR"
+
+      # Runs even if unit tests failed, so one run shows every failure. The job is still red.
+      - name: Integration tests (with coverage)
+        if: always()
+        run: >
+          dotnet test "$INTEGRATION_TESTS" --no-build --configuration Release
+          --logger "trx;LogFileName=integration-test-results.trx"
+          --collect:"XPlat Code Coverage"
+          --settings coverlet.runsettings
+          --results-directory "$RESULTS_DIR"
+
+      - name: Install ReportGenerator
+        if: always()
+        run: dotnet tool install --global dotnet-reportgenerator-globaltool --version 5.6.3
+
+      # Both test projects write a coverage.cobertura.xml; ReportGenerator merges them.
+      - name: Generate coverage reports (whole API and auth)
+        if: always()
+        run: |
+          shopt -s nullglob
+          files=("$RESULTS_DIR"/*/coverage.cobertura.xml)
+          if [ ${#files[@]} -lt 2 ]; then
+            echo "::error::Expected 2 coverage files (unit + integration), found ${#files[@]}."
+            exit 1
+          fi
+          reportgenerator \
+            "-reports:$RESULTS_DIR/*/coverage.cobertura.xml" \
+            "-targetdir:$COVERAGE_REPORT_DIR" \
+            "-reporttypes:Html;JsonSummary;MarkdownSummaryGithub" \
+            "-assemblyfilters:+QuotesApi" \
+            "-title:QuotesApi (whole API)"
+          reportgenerator \
+            "-reports:$RESULTS_DIR/*/coverage.cobertura.xml" \
+            "-targetdir:$COVERAGE_REPORT_DIR/auth" \
+            "-reporttypes:Html;JsonSummary;MarkdownSummaryGithub" \
+            "-assemblyfilters:+QuotesApi" \
+            "-classfilters:+QuotesApi.Auth.*" \
+            "-title:Auth code (QuotesApi.Auth)"
+          {
+            echo "## Auth code (gate: ${MIN_AUTH_LINE_COVERAGE}%)"
+            cat "$COVERAGE_REPORT_DIR/auth/SummaryGithub.md"
+            echo "## Whole API (for information)"
+            cat "$COVERAGE_REPORT_DIR/SummaryGithub.md"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Auth line coverage = covered / coverable lines in namespace QuotesApi.Auth (migrations excluded).
+      - name: Enforce ${{ env.MIN_AUTH_LINE_COVERAGE }}% auth line coverage
+        if: always()
+        run: |
+          summary="$COVERAGE_REPORT_DIR/auth/Summary.json"
+          if [ ! -f "$summary" ]; then
+            echo "::error::$summary not found - cannot check the coverage threshold."
+            exit 1
+          fi
+          covered=$(jq -r '.summary.coveredlines' "$summary")
+          coverable=$(jq -r '.summary.coverablelines' "$summary")
+          line=$(jq -r '.summary.linecoverage' "$summary")
+          echo "Auth line coverage: ${line}% (${covered}/${coverable} lines), minimum ${MIN_AUTH_LINE_COVERAGE}%"
+          if awk -v c="$line" -v m="$MIN_AUTH_LINE_COVERAGE" 'BEGIN { exit !(c >= m) }'; then
+            echo "Coverage threshold met."
+          else
+            echo "::error::Auth line coverage ${line}% is below the ${MIN_AUTH_LINE_COVERAGE}% minimum."
+            exit 1
+          fi
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: day-4-2-test-results
+          path: ${{ env.WORKDIR }}/${{ env.RESULTS_DIR }}/**/*.trx
+          if-no-files-found: error
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: day-4-2-coverage
+          path: |
+            ${{ env.WORKDIR }}/${{ env.RESULTS_DIR }}/*/coverage.cobertura.xml
+            ${{ env.WORKDIR }}/${{ env.COVERAGE_REPORT_DIR }}/
+          if-no-files-found: error

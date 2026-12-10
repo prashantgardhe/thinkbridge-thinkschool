@@ -71,6 +71,28 @@ Fix:
 - Putting back the "no sid → accept" bypass fails `Me_ValidlySignedLocalTokenWithoutSessionId_Returns401`.
 - Removing the moderator rule fails the moderator integration test and a unit test.
 
+## CI
+
+Workflow [`.github/workflows/day-4-2.yml`](../../.github/workflows/day-4-2.yml), name `Day-4 Piece-2 CI`,
+job `Build, test & auth coverage`. It is separate from Piece 1's `ci.yml`, which keeps testing `day-4/piece-1` only.
+
+- **Runs on:** pushes to `main` or `day-4/**` and PRs into `main` that touch `day-4/piece-2/` or the workflow, plus a manual run.
+- **Steps:**
+  1. restore and build both test projects
+  2. unit tests
+  3. integration tests (SQL Server 2022 in Docker)
+  4. merge both coverage files with ReportGenerator
+- **Fails when:**
+  - any test fails;
+  - **auth line coverage** (namespace `QuotesApi.Auth`) is below **80%**;
+  - there is not a coverage file from each of the two test projects.
+- **Artifacts:**
+  - `day-4-2-test-results`: both `.trx` files
+  - `day-4-2-coverage`: Cobertura XML, plus HTML reports for the whole API and for auth only
+- **Run summary page:** shows the auth table (the gate) and the whole-API table (for information).
+
+To change the bar, edit `MIN_AUTH_LINE_COVERAGE` in the workflow.
+
 ## Run it
 
 Needs the .NET 10 SDK, plus Docker running for the integration tests.
