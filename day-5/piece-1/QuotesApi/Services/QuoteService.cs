@@ -53,18 +53,10 @@ public sealed class QuoteService(IQuoteRepository quotes, ILogger<QuoteService> 
         // Custom span: groups all the work of this use case under one node in the trace.
         using var activity = Tracing.Source.StartActivity("get-author-summaries");
 
-        // DELIBERATELY SLOW (Day 5): the N+1 pattern. One query for the author names, then two more
-        // queries for EACH author (count + latest). With 100 authors that is 1 + 2 × 100 = 201 round
-        // trips to SQL Server for data one GROUP BY query could return.
-        var authors = await quotes.GetAuthorNamesAsync(cancellationToken);
-
-        var summaries = new List<AuthorSummaryResponse>(authors.Count);
-        foreach (var author in authors)
-        {
-            var count = await quotes.CountByAuthorAsync(author, cancellationToken);
-            var latest = await quotes.GetLatestTextByAuthorAsync(author, cancellationToken);
-            summaries.Add(new AuthorSummaryResponse(author, count, latest));
-        }
+        // Day 5 fix: one grouped query instead of 1 + 2 × N (see README). The N+1 version asked the
+        // repository for the author names, then for each author's count and latest quote in a loop:
+        // 201 sequential SQL round trips for 100 authors.
+        var summaries = await quotes.GetAuthorSummariesAsync(cancellationToken);
 
         activity?.SetTag("authors.count", summaries.Count);
         return summaries;

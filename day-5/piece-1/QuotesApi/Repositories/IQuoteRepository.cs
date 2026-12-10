@@ -1,3 +1,4 @@
+using QuotesApi.DTOs;
 using QuotesApi.Models;
 
 namespace QuotesApi.Repositories;
@@ -11,8 +12,9 @@ public interface IQuoteRepository
     Task<Quote> AddAsync(Quote quote, CancellationToken cancellationToken);
     Task<bool> DeleteAsync(int id, CancellationToken cancellationToken);
 
-    // Per-author lookups. Fine for one author; called in a loop over all authors they become N+1.
-    Task<IReadOnlyList<string>> GetAuthorNamesAsync(CancellationToken cancellationToken);
-    Task<int> CountByAuthorAsync(string author, CancellationToken cancellationToken);
-    Task<string> GetLatestTextByAuthorAsync(string author, CancellationToken cancellationToken);
+    /// <summary>
+    /// Every author with their quote count and latest quote, in ONE query, ordered by author.
+    /// (Replaces the per-author lookups that the service used to call in a loop: an N+1.)
+    /// </summary>
+    Task<IReadOnlyList<AuthorSummaryResponse>> GetAuthorSummariesAsync(CancellationToken cancellationToken);
 }

@@ -1,3 +1,4 @@
+using QuotesApi.DTOs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using QuotesApi.Models;
@@ -70,22 +71,17 @@ public sealed class QuoteRepository : IQuoteRepository
         return true;
     }
 
-    public async Task<IReadOnlyList<string>> GetAuthorNamesAsync(CancellationToken cancellationToken) =>
+    public async Task<IReadOnlyList<AuthorSummaryResponse>> GetAuthorSummariesAsync(CancellationToken cancellationToken) =>
+        // One round trip: SQL Server groups the rows and picks each author's latest quote itself.
         await _db.Quotes
             .AsNoTracking()
-            .Select(q => q.Author)
-            .Distinct()
-            .OrderBy(author => author)
+            .GroupBy(q => q.Author)
+            // Order the groups before projecting: EF cannot sort on a member of a record that is
+            // built through its constructor (AuthorSummaryResponse), but it can sort on the group key.
+            .OrderBy(g => g.Key)
+            .Select(g => new AuthorSummaryResponse(
+                g.Key,
+                g.Count(),
+                g.OrderByDescending(q => q.Id).Select(q => q.Text).First()))
             .ToListAsync(cancellationToken);
-
-    public Task<int> CountByAuthorAsync(string author, CancellationToken cancellationToken) =>
-        _db.Quotes.CountAsync(q => q.Author == author, cancellationToken);
-
-    public Task<string> GetLatestTextByAuthorAsync(string author, CancellationToken cancellationToken) =>
-        _db.Quotes
-            .AsNoTracking()
-            .Where(q => q.Author == author)
-            .OrderByDescending(q => q.Id)
-            .Select(q => q.Text)
-            .FirstAsync(cancellationToken);
 }
