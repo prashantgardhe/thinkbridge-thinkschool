@@ -12,3 +12,7 @@
 *.db-shm
 *.db-wal
 *.db-journal
+
+# Local test output (CI uploads these as artifacts instead)
+**/TestResults/
+**/CoverageReport/
