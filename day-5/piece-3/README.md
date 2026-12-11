@@ -146,6 +146,8 @@ Live tail from a terminal: `az containerapp logs show -n quotes-api -g thinkscho
 | File | |
 |---|---|
 | `infra/deploy.ps1` (new) | The whole deployment, re-runnable: re-running reuses the names and secrets. `-ImageTag 0.2.0` builds, pushes and rolls out a new revision. |
+| `docs/create-environment.ps1` (new) | The `az` commands for the resource group + environment. |
+| `docs/env-show.json` (new) | Output of `az containerapp env show` (subscription ID and email replaced by placeholders). |
 | `infra/cleanup.ps1` (new) | `az group delete`: removes everything and stops all charges. |
 | `QuotesApi/Extensions/HealthEndpointExtensions.cs` | + `revision`, `replica` in `/health`. |
 | `global.json` | Pins SDK 10 (this machine also has SDK 11 preview). |
