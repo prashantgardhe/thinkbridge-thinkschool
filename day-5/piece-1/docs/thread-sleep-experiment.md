@@ -71,7 +71,7 @@ When a parent span is long but its children are short, the time is spent **in ou
 
 ![Jaeger trace graph for GET api/quotes with the delay](../QuotesApi/Image/image.png)
 
-This is the Jaeger **Trace Graph** view of another slow run:
+This is the Jaeger **Trace Graph** view of another slow run (trace `cb1990c`):
 
 | Node | Spans | Time | Share of the request |
 |---|---|---:|---:|
@@ -96,7 +96,22 @@ The database spans took only about 35 ms (about 2 % of the request), so the data
 
 1. Removed the delay. In the code it is now commented out: `//Thread.Sleep(1500);`.
 2. Restarted the API.
-3. Called the endpoint again and opened the new trace in Jaeger. The request took **65.92 ms**, and the HTTP span and the database spans now have about the same length.
+3. Called the endpoint again and opened the new trace in Jaeger. The request took **65.92 ms**.
+
+![Jaeger trace graph for GET api/quotes after removing the delay](../QuotesApi/Image/image2.png)
+
+| Node | Spans | Time | Share of the request |
+|---|---|---:|---:|
+| `QuotesApi` — `GET api/quotes` (HTTP server span) | 1 | 65.92 ms | 100 % |
+| `QuotesApi` — `QuotesApiDay5` (SQL spans to the database) | 2 | 22.00 ms | **33.37 %** |
+
+| | With the delay | After the fix |
+|---|---:|---:|
+| Request | 1711.83 ms | **65.92 ms** |
+| Database | 53.45 ms | 22.00 ms |
+| Database share of the request | 3.12 % | 33.37 % |
+
+The database now accounts for about a third of the request, not 3 %. The 1.5 s of waiting outside the database is gone.
 
 ## Conclusion
 
