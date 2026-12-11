@@ -7,6 +7,8 @@ This piece proves the observability works: put a real performance bug in the cod
 - A test now fails if the N+1 comes back.
 - Bonus: KQL queries that find slow endpoints, and the N+1 pattern itself, in App Insights.
 
+A simpler warm-up experiment, a `Thread.Sleep(1500)` in `GET /api/quotes` found with Jaeger, is written up in [docs/thread-sleep-experiment.md](docs/thread-sleep-experiment.md).
+
 The code starts from Day 4 Piece 5 (Serilog + OpenTelemetry → Jaeger), with its unit and integration tests.
 
 ## Folder structure
@@ -33,7 +35,9 @@ day-5/piece-1/
 ├── tests/
 │   ├── Quotes.Tests.Unit/
 │   └── Quotes.Tests.Integration/
-├── docs/slow-endpoints.kql
+├── docs/
+│   ├── slow-endpoints.kql          bonus KQL queries
+│   └── thread-sleep-experiment.md  the Thread.Sleep experiment on GET /api/quotes
 ├── global.json
 └── README.md
 ```

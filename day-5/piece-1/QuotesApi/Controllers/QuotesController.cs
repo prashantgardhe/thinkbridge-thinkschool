@@ -1,3 +1,4 @@
+using System.Threading;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using QuotesApi.Auth;
@@ -8,7 +9,7 @@ namespace QuotesApi.Controllers;
 
 /// <summary>
 /// Quotes: public to read; writing needs quotes.write; deleting needs quotes.write AND (owner OR moderator).
-/// HTTP concerns only (input checks, status codes); the use cases live in <see cref="IQuoteService"/>.
+/// HTTP concerns only (input checks, status codes); the use cases live in IQuoteService.
 /// </summary>
 [ApiController]
 [Route("api/quotes")]
@@ -16,19 +17,25 @@ namespace QuotesApi.Controllers;
 public sealed class QuotesController(IQuoteService quotes, CallerIdentity callers) : ApiControllerBase
 {
     [HttpGet(Name = "GetQuotes")]
-    [AllowAnonymous] // quotes are public to read
+    [AllowAnonymous]
     [ProducesResponseType<PagedQuotesResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetPage(
         [FromQuery] int? page, [FromQuery] int? size, CancellationToken cancellationToken)
     {
+        // DAY 5: Intentional delay for performance diagnosis.
+        //Thread.Sleep(1500);
+
         var currentPage = page ?? 1;
         var pageSize = size ?? 10;
         var errors = new Dictionary<string, string[]>();
+
         if (currentPage < 1)
             errors["page"] = ["Page must be greater than or equal to 1."];
+
         if (pageSize < 1 || pageSize > 100)
             errors["size"] = ["Size must be between 1 and 100."];
+
         if (errors.Count > 0)
             return ValidationFailed(errors);
 
@@ -41,16 +48,18 @@ public sealed class QuotesController(IQuoteService quotes, CallerIdentity caller
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> Create(CreateQuoteRequest request, CancellationToken cancellationToken)
+    public async Task<IActionResult> Create(
+        CreateQuoteRequest request, CancellationToken cancellationToken)
     {
-        // A token with quotes.write but no user identity (e.g. an Entra app-only token) can't own a quote.
         var ownerId = callers.GetOwnerId(User);
+
         if (ownerId is null)
             return Problem(
                 statusCode: StatusCodes.Status403Forbidden,
                 title: "Quotes can only be created on behalf of a user.");
 
         var result = await quotes.CreateAsync(request, ownerId, cancellationToken);
+
         if (!result.IsSuccess)
             return ValidationFailed(result.Errors
                 .GroupBy(e => e.Field)
@@ -75,7 +84,6 @@ public sealed class QuotesController(IQuoteService quotes, CallerIdentity caller
     }
 
     [HttpDelete("{id:int}", Name = "DeleteQuote")]
-    // quotes.write AND (owner OR moderator): see Program.cs and QuoteOwnerRequirement.
     [Authorize(Policy = Policies.CanDeleteQuote)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
